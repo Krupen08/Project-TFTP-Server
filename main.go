@@ -16,7 +16,10 @@ type Request struct {
 	Command string `json:"command"`
 	RootDir string `json:"rootDir"`
 }
-
+type Response struct {
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+}
 type limitWriter struct {
 	w       io.Writer
 	limit   int64
@@ -55,7 +58,7 @@ func readHandler(filename string, rf io.ReaderFrom) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("reading from " + path)
+	fmt.Fprint(os.Stderr, "\nreading from "+path)
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -96,8 +99,13 @@ func main() {
 	for {
 		var req Request
 		err := dec.Decode(&req)
+		if err == io.EOF {
+			return // input finished, leave quietly
+		}
 		if err != nil {
-			fmt.Println("Error decoding request:", err)
+			fmt.Fprintln(os.Stderr, "\nError decoding request:", err)
+			res := Response{Status: "error"}
+			json.NewEncoder(os.Stdout).Encode(res)
 			return
 		}
 		switch req.Command {
@@ -105,22 +113,29 @@ func main() {
 			if req.RootDir != "" {
 				rootDir = req.RootDir
 			}
-			fmt.Println("rootDir is now:", rootDir)
+			fmt.Fprintln(os.Stderr, "rootDir is now:", rootDir)
 			conn, err := net.ListenPacket("udp", ":6969")
 			if err != nil {
-				fmt.Println("Error listening:", err)
+				fmt.Fprintln(os.Stderr, "\nError listening:", err)
+				res := Response{Status: "error", Message: err.Error()}
+				json.NewEncoder(os.Stdout).Encode(res)
 				continue
 
 			}
 			server = tftp.NewServer(readHandler, writeHandler)
 			go server.Serve(conn)
-			fmt.Print("Started")
+			res := Response{Status: "started"}
+			json.NewEncoder(os.Stdout).Encode(res)
 
 		case "stop":
 			if server != nil {
 				server.Shutdown()
 				server = nil
-				fmt.Print("Stopped")
+				res := Response{Status: "stopped"}
+				json.NewEncoder(os.Stdout).Encode(res)
+			} else {
+				res := Response{Status: "error", Message: "no server running"}
+				json.NewEncoder(os.Stdout).Encode(res)
 			}
 		}
 
