@@ -1,0 +1,13 @@
+# Temporary upload files created by os.CreateTemp
+upload-*
+
+# Compiled binaries
+/server
+*.exe
+*.out
+*.test
+
+# OS / IDE files
+.DS_Store
+.idea/
+.vscode/
