@@ -8,16 +8,19 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/pin/tftp/v3"
 )
 
 type Request struct {
-	Command   string `json:"command"`
-	RootDir   string `json:"rootDir"`
-	Mode      string `json:"mode"`
-	Port      string `json:"port"`
-	MaxSizeMB int64  `json:"maxSizeMB"`
+	Command    string `json:"command"`
+	RootDir    string `json:"rootDir"`
+	Mode       string `json:"mode"`
+	Port       string `json:"port"`
+	MaxSizeMB  int64  `json:"maxSizeMB"`
+	TimeoutSec int    `json:"timeoutSec"`
+	Retries    int    `json:"retries"`
 }
 type Response struct {
 	Status  string `json:"status"`
@@ -153,6 +156,17 @@ func main() {
 				read = nil // no downloads
 			}
 			server = tftp.NewServer(read, write)
+
+			timeout := 5 // seconds, default
+			if req.TimeoutSec > 0 {
+				timeout = req.TimeoutSec
+			}
+			retries := 5 // default
+			if req.Retries > 0 {
+				retries = req.Retries
+			}
+			server.SetTimeout(time.Duration(timeout) * time.Second)
+			server.SetRetries(retries)
 
 			go server.Serve(conn)
 			res := Response{Status: "started"}
