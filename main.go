@@ -13,10 +13,11 @@ import (
 )
 
 type Request struct {
-	Command string `json:"command"`
-	RootDir string `json:"rootDir"`
-	Mode    string `json:"mode"`
-	Port    string `json:"port"`
+	Command   string `json:"command"`
+	RootDir   string `json:"rootDir"`
+	Mode      string `json:"mode"`
+	Port      string `json:"port"`
+	MaxSizeMB int64  `json:"maxSizeMB"`
 }
 type Response struct {
 	Status  string `json:"status"`
@@ -45,6 +46,7 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 }
 
 var rootDir = "tftproot"
+var maxSize int64 = 10 << 20
 
 func validateFilename(rootDir, filename string) (string, error) {
 	if !filepath.IsLocal(filename) {
@@ -86,7 +88,8 @@ func writeHandler(filname string, wf io.WriterTo) error {
 	defer os.Remove(file.Name())
 	defer file.Close()
 
-	_, err = wf.WriteTo(&limitWriter{w: file, limit: 10 * 1024 * 1024})
+	fmt.Fprintln(os.Stderr, "upload limit in bytes:", maxSize)
+	_, err = wf.WriteTo(&limitWriter{w: file, limit: maxSize})
 	if err != nil {
 		return err
 	}
@@ -126,6 +129,10 @@ func main() {
 			port := "6969"
 			if req.Port != "" {
 				port = req.Port
+			}
+			maxSize = 10 << 20 // default: 10 MB ( = , not := )
+			if req.MaxSizeMB > 0 {
+				maxSize = req.MaxSizeMB << 20 // MB -> bytes
 			}
 
 			conn, err := net.ListenPacket("udp", ":"+port)
