@@ -16,6 +16,7 @@ type Request struct {
 	Command string `json:"command"`
 	RootDir string `json:"rootDir"`
 	Mode    string `json:"mode"`
+	Port    string `json:"port"`
 }
 type Response struct {
 	Status  string `json:"status"`
@@ -116,13 +117,18 @@ func main() {
 		}
 		switch req.Command {
 
-
 		case "start":
 			if req.RootDir != "" {
 				rootDir = req.RootDir
 			}
 			fmt.Fprintln(os.Stderr, "rootDir is now:", rootDir)
-			conn, err := net.ListenPacket("udp", ":6969")
+
+			port := "6969"
+			if req.Port != "" {
+				port = req.Port
+			}
+
+			conn, err := net.ListenPacket("udp", ":"+port)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "\nError listening:", err)
 				res := Response{Status: "error", Message: err.Error()}
