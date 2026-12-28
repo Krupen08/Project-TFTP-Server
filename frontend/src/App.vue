@@ -4,7 +4,8 @@ import { ref } from 'vue'
 const password = ref('')
 const message = ref('')
 const token = ref('')       // the ticket from Java
-const status = ref('')      // running or stopped
+const status = ref('')
+const mode = ref('')        // '' means upload and download// running or stopped
 
 async function login() {
   const response = await fetch('/api/login', {
@@ -28,7 +29,12 @@ async function getStatus() {
   status.value = data.status
 }
 async function control(action) {          // action is 'start' or 'stop'
-  const response = await fetch('/api/' + action, {
+  let url = '/api/' + action
+  if (action === 'start' && mode.value) {
+    url = url + '?mode=' + mode.value
+  }
+
+  const response = await fetch(url, {
     headers: { 'Authorization': 'Bearer ' + token.value }
   })
 
@@ -54,6 +60,11 @@ async function control(action) {          // action is 'start' or 'stop'
 
   <div v-else>
     <p>Server is: {{ status }}</p>
+    <select v-model="mode">
+      <option value="">Upload and download</option>
+      <option value="download">Download only</option>
+      <option value="upload">Upload only</option>
+    </select>
     <button @click="control('start')">Start</button>
     <button @click="control('stop')">Stop</button>
     <p>{{ message }}</p>
