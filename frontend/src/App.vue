@@ -6,7 +6,71 @@ const message = ref('')
 const token = ref('')       // the ticket from Java
 const status = ref('')
 const mode = ref('')        // '' means upload and download// running or stopped
+const command = ref('')     // what you are typing
+const lines = ref([])       // everything shown in the terminal
+const picker = ref(null)        // will point to the "Choose File" box
 
+function runCommand() {
+  const parts = command.value.trim().split(' ')   // "get notes.txt" -> ["get","notes.txt"]
+
+  lines.value.push('> ' + command.value)
+
+  if ((parts[0] === 'get' || parts[0] === 'put') && parts.length === 2) {
+    if (parts[0] === 'get') {
+      downloadFile(parts[1])
+    } else {
+      uploadFile(parts[1])
+
+    }
+  } else {
+    lines.value.push('Only "get <file>" or "put <file>" is allowed')
+  }
+
+  command.value = ''        // clear the input
+}
+async function downloadFile(name) {
+  const response = await fetch('/api/files/' + encodeURIComponent(name), {
+    headers: { 'Authorization': 'Bearer ' + token.value }
+  })
+
+  if (!response.ok) {
+    lines.value.push('Download failed')
+    return
+  }
+
+  const file = await response.blob()           // the file's contents
+  const link = document.createElement('a')     // an invisible link
+  link.href = URL.createObjectURL(file)
+  link.download = name                         // save it with this name
+  link.click()                                 // "click" it
+  URL.revokeObjectURL(link.href)
+
+  lines.value.push('Downloaded ' + name)
+}
+
+async function uploadFile(name) {
+  const file = picker.value.files[0]          // the file you chose
+  if (!file) {
+    lines.value.push('Choose a file first')
+    return
+  }
+
+  const form = new FormData()                 // a parcel for the file
+  form.append('file', file)
+
+  const response = await fetch('/api/files/' + encodeURIComponent(name), {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + token.value },
+    body: form
+  })
+
+  if (response.ok) {
+    lines.value.push('Uploaded ' + name)
+  } else {
+    const data = await response.json().catch(() => ({}))
+    lines.value.push('Upload failed: ' + (data.message || response.status))
+  }
+}
 async function login() {
   const response = await fetch('/api/login', {
     headers: { 'X-Password': password.value }
@@ -68,5 +132,9 @@ async function control(action) {          // action is 'start' or 'stop'
     <button @click="control('start')">Start</button>
     <button @click="control('stop')">Stop</button>
     <p>{{ message }}</p>
+    <h3>Terminal</h3>
+    <pre>{{ lines.join('\n') }}</pre>
+    <input type="file" ref="picker">      <!-- add this line -->
+    <input v-model="command" @keyup.enter="runCommand" placeholder="get notes.txt">
   </div>
 </template>

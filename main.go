@@ -24,10 +24,13 @@ type Request struct {
 	TimeoutSec int      `json:"timeoutSec"`
 	Retries    int      `json:"retries"`
 	AllowedIPs []string `json:"allowedIPs"`
+	File       string   `json:"file"`
+	Path       string   `json:"path"`
 }
 type Response struct {
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
 }
 type limitWriter struct {
 	w       io.Writer
@@ -146,9 +149,53 @@ func writeHandler(filename string, wf io.WriterTo) error {
 	return nil
 }
 
+func fetchFile(name, port string) (string, error) {
+	client, err := tftp.NewClient("127.0.0.1:" + port)
+	if err != nil {
+		return "", err
+	}
+	transfer, err := client.Receive(name, "octet") // "GET name"
+	if err != nil {
+		return "", err
+	}
+	out, err := os.CreateTemp("", "download-*")
+	if err != nil {
+		return "", err
+	}
+	defer out.Close()
+
+	if _, err := transfer.WriteTo(out); err != nil {
+		os.Remove(out.Name())
+		return "", err
+	}
+	return out.Name(), nil
+}
+func storeFile(name, sourcePath, port string) error {
+	// open the file we want to send
+	file, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	client, err := tftp.NewClient("127.0.0.1:" + port)
+	if err != nil {
+		return err
+	}
+
+	transfer, err := client.Send(name, "octet") // "PUT name"
+	if err != nil {
+		return err
+	}
+
+	_, err = transfer.ReadFrom(file) // send the contents
+	return err
+}
+
 func main() {
 
 	var server *tftp.Server
+	var activePort string
 
 	dec := json.NewDecoder(os.Stdin)
 
@@ -206,6 +253,7 @@ func main() {
 			if req.Mode == "upload" {
 				read = nil // no downloads
 			}
+			fmt.Fprintln(os.Stderr, "mode is:", req.Mode)
 			server = tftp.NewServer(read, write)
 
 			timeout := 5 // seconds, default
@@ -220,6 +268,7 @@ func main() {
 			server.SetRetries(retries)
 
 			go server.Serve(conn)
+			activePort = port
 			res := Response{Status: "started"}
 			json.NewEncoder(os.Stdout).Encode(res)
 
@@ -233,6 +282,37 @@ func main() {
 				res := Response{Status: "error", Message: "no server running"}
 				json.NewEncoder(os.Stdout).Encode(res)
 			}
+
+		case "status":
+			if server != nil {
+				res := Response{Status: "running"}
+				json.NewEncoder(os.Stdout).Encode(res)
+			} else {
+				res := Response{Status: "stopped"} // changed
+				json.NewEncoder(os.Stdout).Encode(res)
+			}
+		case "get":
+			res := Response{Status: "error", Message: "server is not running"}
+			if server != nil {
+				path, err := fetchFile(req.File, activePort)
+				if err != nil {
+					res.Message = err.Error()
+				} else {
+					res = Response{Status: "ok", Path: path}
+				}
+			}
+			json.NewEncoder(os.Stdout).Encode(res)
+		case "put":
+			res := Response{Status: "error", Message: "server is not running"}
+			if server != nil {
+				err := storeFile(req.File, req.Path, activePort)
+				if err != nil {
+					res.Message = err.Error()
+				} else {
+					res = Response{Status: "ok"}
+				}
+			}
+			json.NewEncoder(os.Stdout).Encode(res)
 		}
 
 	}
