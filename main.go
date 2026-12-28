@@ -15,6 +15,7 @@ import (
 type Request struct {
 	Command string `json:"command"`
 	RootDir string `json:"rootDir"`
+	Mode    string `json:"mode"`
 }
 type Response struct {
 	Status  string `json:"status"`
@@ -108,7 +109,14 @@ func main() {
 			json.NewEncoder(os.Stdout).Encode(res)
 			return
 		}
+		if req.Mode != "" && req.Mode != "download" && req.Mode != "upload" {
+			res := Response{Status: "error", Message: "unknown mode: " + req.Mode}
+			json.NewEncoder(os.Stdout).Encode(res)
+			continue
+		}
 		switch req.Command {
+
+
 		case "start":
 			if req.RootDir != "" {
 				rootDir = req.RootDir
@@ -122,7 +130,17 @@ func main() {
 				continue
 
 			}
-			server = tftp.NewServer(readHandler, writeHandler)
+			read := readHandler
+			write := writeHandler
+
+			if req.Mode == "download" {
+				write = nil // no uploads
+			}
+			if req.Mode == "upload" {
+				read = nil // no downloads
+			}
+			server = tftp.NewServer(read, write)
+
 			go server.Serve(conn)
 			res := Response{Status: "started"}
 			json.NewEncoder(os.Stdout).Encode(res)
