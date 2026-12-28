@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -63,25 +64,31 @@ func readHandler(filename string, rf io.ReaderFrom) error {
 	path, err := validateFilename(rootDir, filename)
 
 	if err != nil {
+
+		log.Printf("GET %s FAILED: %v", filename, err)
 		return err
 	}
-	fmt.Fprint(os.Stderr, "\nreading from "+path)
+	log.Printf("Reading from %s", path)
 	file, err := os.Open(path)
 	if err != nil {
+		log.Printf("GET %s FAILED: %v", filename, err)
+
 		return err
 	}
 	defer file.Close()
-	_, err = rf.ReadFrom(file)
+	n, err := rf.ReadFrom(file)
 	if err != nil {
+		log.Printf("GET %s FAILED: %v", filename, err)
 		return err
 	}
-
+	log.Printf("GET %s %d bytes OK", filename, n)
 	return nil
 }
 
-func writeHandler(filname string, wf io.WriterTo) error {
-	path, err := validateFilename(rootDir, filname)
+func writeHandler(filename string, wf io.WriterTo) error {
+	path, err := validateFilename(rootDir, filename)
 	if err != nil {
+		log.Printf("\n GET %s FAILED: %v", filename, err)
 		return err
 	}
 	file, err := os.CreateTemp(rootDir, "upload-*")
