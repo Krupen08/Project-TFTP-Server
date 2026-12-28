@@ -9,19 +9,21 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/pin/tftp/v3"
 )
 
 type Request struct {
-	Command    string `json:"command"`
-	RootDir    string `json:"rootDir"`
-	Mode       string `json:"mode"`
-	Port       string `json:"port"`
-	MaxSizeMB  int64  `json:"maxSizeMB"`
-	TimeoutSec int    `json:"timeoutSec"`
-	Retries    int    `json:"retries"`
+	Command    string   `json:"command"`
+	RootDir    string   `json:"rootDir"`
+	Mode       string   `json:"mode"`
+	Port       string   `json:"port"`
+	MaxSizeMB  int64    `json:"maxSizeMB"`
+	TimeoutSec int      `json:"timeoutSec"`
+	Retries    int      `json:"retries"`
+	AllowedIPs []string `json:"allowedIPs"`
 }
 type Response struct {
 	Status  string `json:"status"`
@@ -51,6 +53,14 @@ func (l *limitWriter) Write(p []byte) (int, error) {
 
 var rootDir = "tftproot"
 var maxSize int64 = 10 << 20
+var allowedIPs []string
+
+func isAllowed(ip string) bool {
+	if len(allowedIPs) == 0 { // no list: allow everyone
+		return true
+	}
+	return slices.Contains(allowedIPs, ip) // is ip in the list?
+}
 
 func validateFilename(rootDir, filename string) (string, error) {
 	if !filepath.IsLocal(filename) {
@@ -61,6 +71,17 @@ func validateFilename(rootDir, filename string) (string, error) {
 
 // "library, read from this file and send it to the client":
 func readHandler(filename string, rf io.ReaderFrom) error {
+
+	client := ""
+	if t, ok := rf.(tftp.OutgoingTransfer); ok {
+		addr := t.RemoteAddr()
+		client = addr.IP.String()
+	}
+	if !isAllowed(client) {
+		log.Printf("%s GET %s FAILED: client not allowed", client, filename)
+		return errors.New("client not allowed")
+	}
+
 	path, err := validateFilename(rootDir, filename)
 
 	if err != nil {
@@ -81,30 +102,50 @@ func readHandler(filename string, rf io.ReaderFrom) error {
 		log.Printf("GET %s FAILED: %v", filename, err)
 		return err
 	}
-	log.Printf("GET %s %d bytes OK", filename, n)
+	log.Printf("%s GET %s %d bytes OK", client, filename, n)
 	return nil
 }
 
 func writeHandler(filename string, wf io.WriterTo) error {
+
+	client := ""
+	if t, ok := wf.(tftp.IncomingTransfer); ok {
+		addr := t.RemoteAddr()
+		client = addr.IP.String()
+	}
+
 	path, err := validateFilename(rootDir, filename)
 	if err != nil {
-		log.Printf("\n GET %s FAILED: %v", filename, err)
+		log.Printf("%s PUT %s FAILED: %v", client, filename, err)
 		return err
+	}
+	if !isAllowed(client) {
+		log.Printf("%s PUT %s FAILED: client not allowed", client, filename)
+		return errors.New("client not allowed")
 	}
 	file, err := os.CreateTemp(rootDir, "upload-*")
 	if err != nil {
+		log.Printf("%s PUT %s FAILED: %v", client, filename, err)
 		return err
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
 
-	fmt.Fprintln(os.Stderr, "upload limit in bytes:", maxSize)
-	_, err = wf.WriteTo(&limitWriter{w: file, limit: maxSize})
+	n, err := wf.WriteTo(&limitWriter{w: file, limit: maxSize})
 	if err != nil {
+		log.Printf("%s PUT %s FAILED: %v", client, filename, err)
 		return err
 	}
-	return os.Rename(file.Name(), path)
+
+	if err := os.Rename(file.Name(), path); err != nil {
+		log.Printf("%s PUT %s FAILED: %v", client, filename, err)
+		return err
+	}
+
+	log.Printf("%s PUT %s %d bytes OK", client, filename, n)
+	return nil
 }
+
 func main() {
 
 	var server *tftp.Server
@@ -135,6 +176,8 @@ func main() {
 				rootDir = req.RootDir
 			}
 			fmt.Fprintln(os.Stderr, "rootDir is now:", rootDir)
+			allowedIPs = req.AllowedIPs
+			fmt.Fprintln(os.Stderr, "allowedIPs:", allowedIPs)
 
 			port := "6969"
 			if req.Port != "" {
@@ -155,7 +198,8 @@ func main() {
 			}
 			read := readHandler
 			write := writeHandler
-
+			allowedIPs = req.AllowedIPs
+			fmt.Fprintln(os.Stderr, "allowedIPs:", allowedIPs)
 			if req.Mode == "download" {
 				write = nil // no uploads
 			}

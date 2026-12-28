@@ -1,5 +1,6 @@
 
 import java.io.*;
+import io.vertx.core.json.JsonObject;
 
 public class GoProcess
 {
@@ -19,20 +20,11 @@ public class GoProcess
 
     }
 
-    public synchronized String send(String command) throws IOException
+    public synchronized String send(JsonObject request) throws IOException
     {
-        toGo.write("{\"command\":\"" + command + "\"}\n");
+        toGo.write(request.encode() + "\n");
         toGo.flush();
         return fromGo.readLine();
     }
 
-    public static void main(String[] args) throws IOException
-    {
-
-        GoProcess go = new GoProcess();
-        System.out.println(go.send("start"));
-        System.out.println("Press enter to stop the server");
-        System.in.read();
-        System.out.println(go.send("stop"));
-    }
 }
